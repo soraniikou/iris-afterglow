@@ -1,7 +1,8 @@
 <!DOCTYPE html>
-<html lang="ja">
+<html lang="en" translate="no">
 <head>
 <meta charset="UTF-8">
+<meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
 <title>iris-afterglow</title>
 <style>
@@ -46,6 +47,12 @@
     pointer-events:none;line-height:2.1;letter-spacing:0.08em;
     text-shadow:0 0 24px rgba(255,255,255,0.55);white-space:pre-line;
   }
+  #hint{
+    position:fixed;left:0;right:0;bottom:calc(14vh + env(safe-area-inset-bottom,0px));z-index:6;
+    text-align:center;color:#fff;font-family:'Hiragino Mincho ProN','游明朝',serif;
+    font-size:0.95rem;letter-spacing:0.22em;opacity:0;transition:opacity 1.2s ease;
+    pointer-events:none;text-shadow:0 0 16px rgba(255,255,255,0.6);
+  }
   #backBtn{
     display:none;
     position:fixed;top:calc(16px + env(safe-area-inset-top,0px));left:16px;z-index:20;
@@ -61,6 +68,7 @@
 <div id="startOverlay"><div id="shootingStar"></div><p>Tap anywhere and begin the ride</p></div>
 <button id="backBtn">← back</button>
 <div id="poemText"></div>
+<div id="hint">Raise your hands — touch the screen</div>
 <canvas id="three"></canvas>
 <canvas id="c"></canvas>
 
@@ -72,6 +80,7 @@
   const threeCanvas = document.getElementById('three');
   const startOverlay = document.getElementById('startOverlay');
   const poemText = document.getElementById('poemText');
+  const hint = document.getElementById('hint');
   const backBtn = document.getElementById('backBtn');
   let W,H;
   const cl = x => Math.max(0,Math.min(1,x));
@@ -145,7 +154,7 @@
       resize(){ renderer.setSize(innerWidth,innerHeight,false); cam.aspect=innerWidth/innerHeight; cam.updateProjectionMatrix(); },
       render(tc,ts){
         const u=cl(tc/CLIMB_MS), cT=Math.max(0,tc-CLIMB_MS);
-        const hold=cl(cT/800), dip=cl((cT-800)/900);
+        const hold=cl(cT/1200), dip=cl((cT-HOLD_MS)/900);
         const s=climbS(u)+9*sm(dip);
         const pos=P(s);
         pos.y+=1.3+Math.sin(ts*1.1)*0.04+Math.sin(ts*37)*0.005*(tc<CLIMB_MS?(1-u)*0.5+0.2:0.05);
@@ -165,17 +174,22 @@
   resize();
   addEventListener('resize', resize);
 
-  const POEM = "Just as I am\nTo the place where I am loved —";
+  /* ===== 詩は二段階：頂上の静けさで前半、光の中で後半 ===== */
+  const POEM_1 = "Just as I am";
+  const POEM_2 = "To the place where I am loved —";
   const COSMOS_TEXT = "Tap anywhere to create a star";
 
   let audioCtx, droneGain, riserOsc, riserGain, padGain, windF, windG, busNode, noiseBuf;
   let phase = 'idle'; // idle -> coaster -> plunge -> drop -> plasma -> cosmos
   let phaseStart = 0, started = false, lastClack = -1;
   const CLIMB_MS = 13000;  // のぼる時間（チェーンリフト）
-  const CREST_MS = 1500;   // 頂上の静けさ＋前へ傾く
+  const HOLD_MS = 2700;    // 頂上の静けさ（ここで "Just as I am"）
+  const CREST_MS = HOLD_MS + 900; // 静けさ＋前へ傾く
   const PLUNGE_MS = 8400;
+  const DROP_MS = 1800;
   const PLASMA_HOLD_MS = 18000;
   const COSMOS_FADE_MS = 6000;
+  let crestShown = false;
 
   const N_PARTICLES = 140;
   let particles = [];
@@ -203,6 +217,49 @@
   for(let i=0;i<N_STARS;i++) stars.push(makeStar());
 
   let myStars = [];
+
+  /* ===== 落下中に手を上げる：光の粒 → あとで自分の星になる ===== */
+  const MAX_CARRIED = 36;
+  let handLights = [];   // 落下中に画面を流れる光
+  let carried = [];      // 星空へ持っていく位置（中心からの相対座標）
+  let pressing = false, lastLightAt = 0, touchedOnce = false;
+  const HAND_HUES = [42, 265, 190, 320];
+
+  function addLight(x, y, force){
+    const now = performance.now();
+    if(!force && now - lastLightAt < 70) return;
+    lastLightAt = now;
+    const hue = HAND_HUES[Math.floor(Math.random()*HAND_HUES.length)] + (Math.random()-0.5)*20;
+    for(let i=0;i<6;i++){
+      handLights.push({
+        x: x + (Math.random()-0.5)*16, y: y + (Math.random()-0.5)*16,
+        vx: (Math.random()-0.5)*1.2, vy: -(5 + Math.random()*9),
+        born: now, life: 900 + Math.random()*700, hue, r: 2 + Math.random()*3
+      });
+    }
+    if(carried.length < MAX_CARRIED) carried.push({ x: x - W/2, y: y - H/2, hue });
+    sparkle();
+  }
+
+  function drawHandLights(now){
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for(let i=handLights.length-1;i>=0;i--){
+      const p = handLights[i], a = 1 - (now - p.born)/p.life;
+      if(a <= 0){ handLights.splice(i,1); continue; }
+      p.x += p.vx; p.y += p.vy;
+      const rr = p.r*6;
+      const g = ctx.createRadialGradient(p.x,p.y,0,p.x,p.y,rr);
+      g.addColorStop(0, `hsla(${p.hue},90%,85%,${0.9*a})`);
+      g.addColorStop(1, `hsla(${p.hue},90%,70%,0)`);
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(p.x,p.y,rr,0,Math.PI*2); ctx.fill();
+      ctx.strokeStyle = `hsla(${p.hue},90%,90%,${0.5*a})`; ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.moveTo(p.x,p.y); ctx.lineTo(p.x - p.vx*4, p.y - p.vy*4); ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function showHint(on){ hint.style.opacity = on ? 0.85 : 0; }
 
   backBtn.addEventListener('click', ()=>{ if(audioCtx) audioCtx.close(); location.reload(); });
 
@@ -251,6 +308,20 @@
     o.frequency.setValueAtTime(150,t); o.frequency.exponentialRampToValueAtTime(55,t+0.09);
     og.gain.setValueAtTime(v*0.9,t); og.gain.exponentialRampToValueAtTime(0.001,t+0.12);
     o.connect(og); og.connect(busNode); o.start(t); o.stop(t+0.14);
+  }
+
+  // 手を上げたときの小さな鈴の音（消したい場合は sparkle() の中身を空にする）
+  const SCALE = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5];
+  function sparkle(){
+    if(!audioCtx) return;
+    const t = audioCtx.currentTime, o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.type = 'sine';
+    o.frequency.value = SCALE[Math.floor(Math.random()*SCALE.length)] * (Math.random() < 0.3 ? 2 : 1);
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(0.045, t + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.9);
+    o.connect(g); g.connect(busNode);
+    o.start(t); o.stop(t + 1);
   }
 
   function coasterAudio(tc){
@@ -313,11 +384,27 @@
     const denom = Math.max(0.001, 1 + drift);
     myStars.push({ x: (clientX - W/2) / denom, y: (clientY - H/2) / denom, depth, twinkle: Math.PI * 0.5, bornAt: cosmosT });
   }
+
+  canvas.addEventListener('pointerdown', (e)=>{
+    if(e.pointerType === 'mouse' && e.button !== 0) return;
+    if(phase === 'plunge'){
+      pressing = true;
+      touchedOnce = true;
+      showHint(false);
+      addLight(e.clientX, e.clientY, true);
+    }
+  });
+  canvas.addEventListener('pointermove', (e)=>{
+    if(pressing && phase === 'plunge') addLight(e.clientX, e.clientY, false);
+  });
+  canvas.addEventListener('pointercancel', ()=>{ pressing = false; });
   canvas.addEventListener('pointerup', (e)=>{
+    pressing = false;
     if(e.pointerType === 'mouse' && e.button !== 0) return;
     spawnMyStar(e.clientX, e.clientY);
   });
 
+  /* ===== 描画 ===== */
   function drawPlunge(t){
     const progress = Math.min(1, t/PLUNGE_MS);
     ctx.fillStyle = `rgba(0,0,8,${0.35 - 0.15*progress})`;
@@ -359,12 +446,13 @@
   }
 
   function drawPlasma(t){
+    const k = cl(t/1400); // 白い光からゆっくり色が溶け出す
     const hue = (t/60) % 360;
     const grad = ctx.createRadialGradient(W/2,H*0.6,50, W/2,H*0.6, Math.max(W,H));
-    grad.addColorStop(0, `hsla(${hue},70%,55%,0.5)`);
-    grad.addColorStop(1, `hsla(${(hue+80)%360},60%,15%,1)`);
+    grad.addColorStop(0, `hsla(${hue},70%,55%,${0.5*k})`);
+    grad.addColorStop(1, `hsla(${(hue+80)%360},60%,15%,${k})`);
     ctx.fillStyle = grad; ctx.fillRect(0,0,W,H);
-    ctx.globalAlpha = 0.15;
+    ctx.globalAlpha = 0.15*k;
     for(let i=0;i<6;i++){
       ctx.beginPath();
       for(let x=0;x<=W;x+=20){
@@ -379,7 +467,7 @@
       const x = o.x + Math.sin(o.wob)*15;
       if(o.y < -50) Object.assign(o, makeOrb(), {y: H+20});
       const g = ctx.createRadialGradient(x,o.y,0,x,o.y,o.r);
-      g.addColorStop(0, `hsla(${o.hue},90%,80%,0.9)`);
+      g.addColorStop(0, `hsla(${o.hue},90%,80%,${0.9*k})`);
       g.addColorStop(1, `hsla(${o.hue},90%,80%,0)`);
       ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x,o.y,o.r,0,Math.PI*2); ctx.fill();
     }
@@ -400,6 +488,7 @@
       ctx.beginPath(); ctx.arc(x,y,0.6 + s.depth*1.7,0,Math.PI*2); ctx.fill();
     }
     for(const s of myStars){
+      if(t < s.bornAt) continue; // 持ち込んだ星は順番に生まれる
       s.twinkle += 0.025;
       const drift = t*0.00045*s.depth;
       const x = cx + s.x*(1+drift);
@@ -407,68 +496,104 @@
       const age = Math.max(0, t - s.bornAt);
       const bloom = age < 2000 ? (1 - age/2000) : 0;
       const tw = 0.55 + 0.45*Math.sin(s.twinkle);
+      const hue = (s.hue === undefined) ? 45 : s.hue;
       if(bloom > 0){
         const br = 8 + bloom * 46;
         const bg = ctx.createRadialGradient(x,y,0,x,y,br);
-        bg.addColorStop(0, `rgba(255,240,210,${0.55*bloom*alpha})`);
-        bg.addColorStop(0.4, `rgba(255,210,160,${0.22*bloom*alpha})`);
-        bg.addColorStop(1, 'rgba(255,210,160,0)');
+        bg.addColorStop(0, `hsla(${hue},100%,90%,${0.8*bloom*alpha})`);
+        bg.addColorStop(1, `hsla(${hue},100%,80%,0)`);
         ctx.fillStyle = bg; ctx.beginPath(); ctx.arc(x,y,br,0,Math.PI*2); ctx.fill();
       }
-      const haloR = 7 + tw*3;
-      const hg = ctx.createRadialGradient(x,y,0,x,y,haloR);
-      hg.addColorStop(0, `rgba(255,236,200,${(0.55+0.25*tw)*alpha})`);
-      hg.addColorStop(1, 'rgba(255,236,200,0)');
-      ctx.fillStyle = hg; ctx.beginPath(); ctx.arc(x,y,haloR,0,Math.PI*2); ctx.fill();
-      ctx.fillStyle = `rgba(255,248,230,${(0.75+0.25*tw)*alpha})`;
-      ctx.beginPath(); ctx.arc(x,y,1.6 + s.depth,0,Math.PI*2); ctx.fill();
+      const hr = 7 + tw*3;
+      const hg = ctx.createRadialGradient(x,y,0,x,y,hr);
+      hg.addColorStop(0, `hsla(${hue},100%,92%,${0.45*alpha})`);
+      hg.addColorStop(1, `hsla(${hue},100%,80%,0)`);
+      ctx.fillStyle = hg; ctx.beginPath(); ctx.arc(x,y,hr,0,Math.PI*2); ctx.fill();
+      ctx.fillStyle = `rgba(255,248,230,${(0.7+0.3*tw)*alpha})`;
+      ctx.beginPath(); ctx.arc(x,y,2.2 + tw*0.8,0,Math.PI*2); ctx.fill();
     }
   }
 
+  /* ===== フェーズ切り替え ===== */
+  function enterPlunge(now){
+    phase = 'plunge'; phaseStart = now;
+    threeCanvas.style.opacity = '0';
+    poemText.style.transition = 'opacity .8s ease';
+    poemText.style.opacity = 0;
+    const ct = audioCtx.currentTime, dur = PLUNGE_MS/1000;
+    windG.gain.setTargetAtTime(0, ct, 0.3);
+    droneGain.gain.setTargetAtTime(0, ct, 0.3);
+    startWindNoise(dur);
+    riserOsc.frequency.cancelScheduledValues(ct);
+    riserOsc.frequency.setValueAtTime(160, ct);
+    riserOsc.frequency.exponentialRampToValueAtTime(1500, ct + dur);
+    riserGain.gain.cancelScheduledValues(ct);
+    riserGain.gain.setValueAtTime(0.0001, ct);
+    riserGain.gain.exponentialRampToValueAtTime(0.07, ct + dur*0.9);
+    setTimeout(()=>{ if(phase === 'plunge' && !touchedOnce) showHint(true); }, 700);
+  }
+
+  function enterDrop(now){
+    phase = 'drop'; phaseStart = now;
+    pressing = false;
+    showHint(false);
+    handLights.length = 0;
+    const ct = audioCtx.currentTime;
+    riserGain.gain.cancelScheduledValues(ct);
+    riserGain.gain.setTargetAtTime(0, ct, 0.05);
+    noiseBurst();
+  }
+
+  function enterPlasma(now){
+    phase = 'plasma'; phaseStart = now;
+    [riserGain, windG, droneGain, padGain].forEach(g=>{
+      const now0 = audioCtx.currentTime;
+      g.gain.cancelScheduledValues(now0);
+      g.gain.setValueAtTime(0, now0);
+    });
+    poemText.style.transition = '';   // ゆっくり浮かぶ元のフェードに戻す
+    poemText.textContent = POEM_2;
+    setTimeout(()=>{ poemText.style.opacity = 1; }, 3000);
+  }
+
+  function enterCosmos(now){
+    phase = 'cosmos'; phaseStart = now;
+    poemText.style.opacity = 0;
+    // 落下中に上げた手の光が、順番に自分の星になる
+    const depth = 0.88;
+    carried.forEach((c, i)=>{
+      const bornAt = 500 + i*160;
+      const denom = 1 + bornAt*0.00045*depth;
+      myStars.push({ x: c.x/denom, y: c.y/denom, depth, twinkle: Math.PI*0.5, bornAt, hue: c.hue });
+    });
+    setTimeout(()=>{ poemText.textContent = COSMOS_TEXT; poemText.style.opacity = 1; }, 1500);
+  }
+
+  /* ===== メインループ ===== */
   function loop(now){
-    const ts = now/1000;
     if(phase === 'idle'){
       ctx.clearRect(0,0,W,H);
-      world.render(0, ts);
+      world.render(0, now/1000);
     } else if(phase === 'coaster'){
-      const t = now - phaseStart;
-      if(t < CLIMB_MS + CREST_MS){
-        world.render(t, ts);
-        coasterAudio(t);
-      } else {
-        phase = 'plunge'; phaseStart = now;
-        threeCanvas.style.opacity = 0; // 3Dをすっと溶かして、落下の演出へ
-        const durSec = PLUNGE_MS/1000, ct = audioCtx.currentTime;
-        riserOsc.frequency.setValueAtTime(70, ct);
-        riserOsc.frequency.exponentialRampToValueAtTime(1000, ct + durSec);
-        riserGain.gain.setValueAtTime(0.001, ct);
-        riserGain.gain.exponentialRampToValueAtTime(0.32, ct + durSec*0.9);
-        droneGain.gain.setTargetAtTime(0, ct, 0.3);
-        windG.gain.setTargetAtTime(0, ct, 0.4);
-        startWindNoise(durSec);
+      const tc = now - phaseStart;
+      ctx.clearRect(0,0,W,H);
+      world.render(tc, now/1000);
+      coasterAudio(tc);
+      if(!crestShown && tc >= CLIMB_MS + 300){
+        crestShown = true;
+        poemText.style.transition = 'opacity 2.2s ease';
+        poemText.textContent = POEM_1;
+        poemText.style.opacity = 1;
       }
+      if(tc >= CLIMB_MS + CREST_MS) enterPlunge(now);
     } else if(phase === 'plunge'){
       const t = now - phaseStart;
-      const ct3 = CLIMB_MS + CREST_MS + t;
-      if(t < 1500) world.render(ct3, ts);
       drawPlunge(t);
-      if(t > PLUNGE_MS){
-        phase = 'drop'; phaseStart = now;
-        noiseBurst();
-        riserGain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime+0.4);
-      }
+      drawHandLights(now);
+      if(t >= PLUNGE_MS) enterDrop(now);
     } else if(phase === 'drop'){
       drawDrop(now);
-      if(now - phaseStart > 900){
-        phase = 'plasma'; phaseStart = now;
-        const now0 = audioCtx.currentTime;
-        [droneGain, riserGain, padGain, windG].forEach(g=>{
-          g.gain.cancelScheduledValues(now0);
-          g.gain.setValueAtTime(0, now0);
-        });
-        setTimeout(()=>{ poemText.style.opacity = 1; }, 3000);
-        poemText.textContent = POEM;
-      }
+      if(now - phaseStart >= DROP_MS) enterPlasma(now);
     } else if(phase === 'plasma'){
       const t = now - phaseStart;
       drawPlasma(t);
@@ -476,11 +601,7 @@
         const ft = t - PLASMA_HOLD_MS;
         const alpha = Math.min(1, ft/COSMOS_FADE_MS);
         drawCosmos(ft, alpha);
-        if(alpha >= 1){
-          phase = 'cosmos'; phaseStart = now;
-          poemText.style.opacity = 0;
-          setTimeout(()=>{ poemText.textContent = COSMOS_TEXT; poemText.style.opacity = 1; }, 1500);
-        }
+        if(alpha >= 1) enterCosmos(now);
       }
     } else if(phase === 'cosmos'){
       drawCosmos(now - phaseStart, 1);
