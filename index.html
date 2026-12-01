@@ -47,6 +47,11 @@
     pointer-events:none;line-height:2.1;letter-spacing:0.08em;
     text-shadow:0 0 24px rgba(255,255,255,0.55);white-space:pre-line;
   }
+  #poemText.rainbowMsg{
+    align-items:flex-start;padding-top:16vh;
+    color:rgba(255,248,252,0.92);
+    text-shadow:0 0 22px rgba(90,70,100,0.35),0 2px 10px rgba(70,55,80,0.4);
+  }
   #hint{
     position:fixed;left:0;right:0;bottom:calc(14vh + env(safe-area-inset-bottom,0px));z-index:6;
     text-align:center;color:#fff;font-family:'Hiragino Mincho ProN','游明朝',serif;
@@ -180,14 +185,15 @@
   const COSMOS_TEXT = "Tap anywhere to create a star";
 
   let audioCtx, droneGain, riserOsc, riserGain, padGain, windF, windG, busNode, noiseBuf;
-  let phase = 'idle'; // idle -> coaster -> plunge -> drop -> plasma -> cosmos
+  let phase = 'idle'; // idle -> coaster -> plunge -> drop -> rainbow -> cosmos
   let phaseStart = 0, started = false, lastClack = -1;
   const CLIMB_MS = 13000;  // のぼる時間（チェーンリフト）
   const HOLD_MS = 2700;    // 頂上の静けさ（ここで "Just as I am"）
   const CREST_MS = HOLD_MS + 900; // 静けさ＋前へ傾く
   const PLUNGE_MS = 8400;
   const DROP_MS = 1800;
-  const PLASMA_HOLD_MS = 18000;
+  const RAINBOW_HOLD_MS = 18000;
+  const RAINBOW_GROW_MS = 10000;
   const COSMOS_FADE_MS = 6000;
   let crestShown = false;
 
@@ -445,32 +451,83 @@
     for(const p of particles){ p.radius -= 40; if(p.radius < 10) resetParticle(p); }
   }
 
-  function drawPlasma(t){
-    const k = cl(t/1400); // 白い光からゆっくり色が溶け出す
-    const hue = (t/60) % 360;
-    const grad = ctx.createRadialGradient(W/2,H*0.6,50, W/2,H*0.6, Math.max(W,H));
-    grad.addColorStop(0, `hsla(${hue},70%,55%,${0.5*k})`);
-    grad.addColorStop(1, `hsla(${(hue+80)%360},60%,15%,${k})`);
-    ctx.fillStyle = grad; ctx.fillRect(0,0,W,H);
-    ctx.globalAlpha = 0.15*k;
-    for(let i=0;i<6;i++){
+  function strokeRainbow(cx, cy, r, start, end, bands, width, alpha){
+    const n = bands.length;
+    for(let i=0;i<n;i++){
       ctx.beginPath();
-      for(let x=0;x<=W;x+=20){
-        const y = H*0.3 + i*40 + Math.sin(x*0.01 + t/700 + i)*30;
-        x===0 ? ctx.moveTo(x,y) : ctx.lineTo(x,y);
-      }
-      ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2; ctx.stroke();
+      ctx.arc(cx, cy, r - i*width, start, end, true);
+      ctx.strokeStyle = bands[i];
+      ctx.globalAlpha = alpha;
+      ctx.lineWidth = width + 0.8;
+      ctx.lineCap = 'round';
+      ctx.stroke();
     }
     ctx.globalAlpha = 1;
-    for(const o of orbs){
-      o.y -= o.vy; o.wob += 0.02;
-      const x = o.x + Math.sin(o.wob)*15;
-      if(o.y < -50) Object.assign(o, makeOrb(), {y: H+20});
-      const g = ctx.createRadialGradient(x,o.y,0,x,o.y,o.r);
-      g.addColorStop(0, `hsla(${o.hue},90%,80%,${0.9*k})`);
-      g.addColorStop(1, `hsla(${o.hue},90%,80%,0)`);
-      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x,o.y,o.r,0,Math.PI*2); ctx.fill();
-    }
+  }
+
+  function drawRainbow(t){
+    const k = cl(t/1600);
+    const sky = ctx.createLinearGradient(0, 0, W*0.15, H);
+    sky.addColorStop(0, `rgba(186,190,216,${k})`);
+    sky.addColorStop(0.32, `rgba(210,200,222,${k})`);
+    sky.addColorStop(0.62, `rgba(228,206,214,${k})`);
+    sky.addColorStop(1, `rgba(236,196,188,${k})`);
+    ctx.fillStyle = sky;
+    ctx.fillRect(0,0,W,H);
+    ctx.fillStyle = `rgba(255,255,255,${(1-k)*0.9})`;
+    ctx.fillRect(0,0,W,H);
+
+    const g1 = ctx.createRadialGradient(W*0.2, H*0.2, 20, W*0.2, H*0.15, W*0.55);
+    g1.addColorStop(0, `rgba(255,248,255,${0.16*k})`);
+    g1.addColorStop(1, 'rgba(255,248,255,0)');
+    ctx.fillStyle = g1; ctx.fillRect(0,0,W,H);
+    const g2 = ctx.createRadialGradient(W*0.78, H*0.72, 10, W*0.78, H*0.72, W*0.42);
+    g2.addColorStop(0, `rgba(232,210,214,${0.22*k})`);
+    g2.addColorStop(1, 'rgba(232,210,214,0)');
+    ctx.fillStyle = g2; ctx.fillRect(0,0,W,H);
+
+    const grow = sm(cl((t - 500)/RAINBOW_GROW_MS));
+    const grow2 = sm(cl((t - 1800)/RAINBOW_GROW_MS));
+    if(grow <= 0) return;
+
+    const cx = W * 0.40;
+    const cy = H * 1.18;
+    const rPri = Math.max(W, H) * 0.98;
+    const rSec = rPri + Math.max(W, H) * 0.085;
+    const start = Math.PI;
+    const endPri = Math.PI - Math.PI * 0.62 * grow;
+    const endSec = Math.PI - Math.PI * 0.58 * grow2;
+    const band = Math.max(3.2, Math.min(W, H) * 0.011);
+
+    // 写真に近い淡い色：外側がピンク〜赤、内側へ黄・緑・青
+    const primary = [
+      'rgb(232,132,148)',
+      'rgb(240,168,138)',
+      'rgb(246,214,152)',
+      'rgb(176,210,162)',
+      'rgb(148,196,204)',
+      'rgb(150,162,214)',
+      'rgb(176,154,206)'
+    ];
+    const secondary = [
+      'rgb(176,154,206)',
+      'rgb(150,162,214)',
+      'rgb(148,196,204)',
+      'rgb(176,210,162)',
+      'rgb(246,214,152)',
+      'rgb(240,168,138)',
+      'rgb(232,132,148)'
+    ];
+
+    ctx.save();
+    ctx.filter = 'blur(1.8px)';
+    if(grow2 > 0) strokeRainbow(cx, cy, rSec, start, endSec, secondary, band * 0.72, 0.28 * k);
+    strokeRainbow(cx, cy, rPri, start, endPri, primary, band, 0.72 * k);
+    ctx.restore();
+    ctx.save();
+    ctx.filter = 'blur(0.6px)';
+    strokeRainbow(cx, cy, rPri, start, endPri, primary, band * 0.55, 0.42 * k);
+    ctx.restore();
   }
 
   function drawCosmos(t, alpha){
@@ -544,20 +601,22 @@
     noiseBurst();
   }
 
-  function enterPlasma(now){
-    phase = 'plasma'; phaseStart = now;
+  function enterRainbow(now){
+    phase = 'rainbow'; phaseStart = now;
     [riserGain, windG, droneGain, padGain].forEach(g=>{
       const now0 = audioCtx.currentTime;
       g.gain.cancelScheduledValues(now0);
       g.gain.setValueAtTime(0, now0);
     });
-    poemText.style.transition = '';   // ゆっくり浮かぶ元のフェードに戻す
-    poemText.textContent = POEM_2;
-    setTimeout(()=>{ poemText.style.opacity = 1; }, 3000);
+    poemText.style.transition = '';
+    poemText.classList.add('rainbowMsg');
+    poemText.textContent = "What do you want to say?";
+    setTimeout(()=>{ if(phase === 'rainbow') poemText.style.opacity = 1; }, 2800);
   }
 
   function enterCosmos(now){
     phase = 'cosmos'; phaseStart = now;
+    poemText.classList.remove('rainbowMsg');
     poemText.style.opacity = 0;
     // 落下中に上げた手の光が、順番に自分の星になる
     const depth = 0.88;
@@ -593,12 +652,12 @@
       if(t >= PLUNGE_MS) enterDrop(now);
     } else if(phase === 'drop'){
       drawDrop(now);
-      if(now - phaseStart >= DROP_MS) enterPlasma(now);
-    } else if(phase === 'plasma'){
+      if(now - phaseStart >= DROP_MS) enterRainbow(now);
+    } else if(phase === 'rainbow'){
       const t = now - phaseStart;
-      drawPlasma(t);
-      if(t > PLASMA_HOLD_MS){
-        const ft = t - PLASMA_HOLD_MS;
+      drawRainbow(t);
+      if(t > RAINBOW_HOLD_MS){
+        const ft = t - RAINBOW_HOLD_MS;
         const alpha = Math.min(1, ft/COSMOS_FADE_MS);
         drawCosmos(ft, alpha);
         if(alpha >= 1) enterCosmos(now);
