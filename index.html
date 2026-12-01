@@ -452,17 +452,18 @@
   }
 
   function strokeRainbow(cx, cy, r, start, end, bands, width, alpha){
-    const n = bands.length;
-    for(let i=0;i<n;i++){
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for(let i=0;i<bands.length;i++){
       ctx.beginPath();
-      ctx.arc(cx, cy, r - i*width, start, end, true);
+      ctx.arc(cx, cy, r - i*width, start, end, false);
       ctx.strokeStyle = bands[i];
-      ctx.globalAlpha = alpha;
-      ctx.lineWidth = width + 0.8;
-      ctx.lineCap = 'round';
+      ctx.lineWidth = width + 1.2;
       ctx.stroke();
     }
-    ctx.globalAlpha = 1;
+    ctx.restore();
   }
 
   function drawRainbow(t){
@@ -486,48 +487,42 @@
     g2.addColorStop(1, 'rgba(232,210,214,0)');
     ctx.fillStyle = g2; ctx.fillRect(0,0,W,H);
 
-    const grow = sm(cl((t - 500)/RAINBOW_GROW_MS));
-    const grow2 = sm(cl((t - 1800)/RAINBOW_GROW_MS));
+    const grow = sm(cl((t - 400)/RAINBOW_GROW_MS));
+    const grow2 = sm(cl((t - 1600)/RAINBOW_GROW_MS));
     if(grow <= 0) return;
 
-    const cx = W * 0.40;
-    const cy = H * 1.18;
-    const rPri = Math.max(W, H) * 0.98;
-    const rSec = rPri + Math.max(W, H) * 0.085;
+    // 円の中心は画面下。時計回りに左→上→右へ弧を伸ばす（キャンバスは下が正）
+    const cx = W * 0.5;
+    const cy = H * 1.42;
+    const rPri = H * 1.08;
+    const rSec = rPri + H * 0.11;
     const start = Math.PI;
-    const endPri = Math.PI - Math.PI * 0.62 * grow;
-    const endSec = Math.PI - Math.PI * 0.58 * grow2;
-    const band = Math.max(3.2, Math.min(W, H) * 0.011);
+    const sweep = Math.PI * 0.92;
+    const endPri = start + sweep * Math.max(0.02, grow);
+    const endSec = start + sweep * 0.9 * Math.max(0.02, grow2);
+    const band = Math.max(10, Math.min(W, H) * 0.022);
 
-    // 写真に近い淡い色：外側がピンク〜赤、内側へ黄・緑・青
     const primary = [
-      'rgb(232,132,148)',
-      'rgb(240,168,138)',
-      'rgb(246,214,152)',
-      'rgb(176,210,162)',
-      'rgb(148,196,204)',
-      'rgb(150,162,214)',
-      'rgb(176,154,206)'
+      'rgb(255,110,130)',
+      'rgb(255,168,110)',
+      'rgb(255,220,110)',
+      'rgb(130,210,130)',
+      'rgb(90,190,210)',
+      'rgb(110,140,230)',
+      'rgb(170,120,220)'
     ];
     const secondary = [
-      'rgb(176,154,206)',
-      'rgb(150,162,214)',
-      'rgb(148,196,204)',
-      'rgb(176,210,162)',
-      'rgb(246,214,152)',
-      'rgb(240,168,138)',
-      'rgb(232,132,148)'
+      'rgb(170,120,220)',
+      'rgb(110,140,230)',
+      'rgb(90,190,210)',
+      'rgb(130,210,130)',
+      'rgb(255,220,110)',
+      'rgb(255,168,110)',
+      'rgb(255,110,130)'
     ];
 
-    ctx.save();
-    ctx.filter = 'blur(1.8px)';
-    if(grow2 > 0) strokeRainbow(cx, cy, rSec, start, endSec, secondary, band * 0.72, 0.28 * k);
-    strokeRainbow(cx, cy, rPri, start, endPri, primary, band, 0.72 * k);
-    ctx.restore();
-    ctx.save();
-    ctx.filter = 'blur(0.6px)';
-    strokeRainbow(cx, cy, rPri, start, endPri, primary, band * 0.55, 0.42 * k);
-    ctx.restore();
+    if(grow2 > 0) strokeRainbow(cx, cy, rSec, start, endSec, secondary, band * 0.75, 0.55 * k);
+    strokeRainbow(cx, cy, rPri, start, endPri, primary, band, 0.95 * k);
   }
 
   function drawCosmos(t, alpha){
