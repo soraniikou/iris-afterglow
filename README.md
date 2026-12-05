@@ -10,7 +10,7 @@ https://iris-afterglow.vercel.app
 
 ![画像](1106.png)
 
-<img src="スクリーンショット%202026-12-05%20111901.png" alt="スクリーンショット" width="50%">
+<img src="スクリーンショット%202026-12-02%20221152.png" width="100%">
 
 
 
