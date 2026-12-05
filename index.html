@@ -192,6 +192,8 @@
   const CREST_MS = HOLD_MS + 900; // 静けさ＋前へ傾く
   const PLUNGE_MS = 8400;
   const DROP_MS = 1800;
+  const WHITE_IN_MS = 1400;   // 落下の終わりで光に包まれる
+  const WHITE_OUT_MS = 2400;  // 虹の冒頭で白が溶ける
   const RAINBOW_HOLD_MS = 18000;
   const RAINBOW_GROW_MS = 10000;
   const COSMOS_FADE_MS = 6000;
@@ -429,11 +431,15 @@
     const flick = Math.sin(t*0.02)*0.5+0.5;
     ctx.fillStyle = `rgba(255,255,255,${0.02*flick*progress})`;
     ctx.fillRect(0,0,W,H);
+    const wrap = sm(cl((t - (PLUNGE_MS - WHITE_IN_MS)) / WHITE_IN_MS));
+    if(wrap > 0){
+      ctx.fillStyle = `rgba(255,255,255,${wrap})`;
+      ctx.fillRect(0,0,W,H);
+    }
   }
 
-  function drawDrop(now){
-    const local = now - phaseStart;
-    ctx.fillStyle = `rgba(255,255,255,${Math.max(0, 1 - local/500)})`;
+  function drawDrop(){
+    ctx.fillStyle = 'rgb(255,255,255)';
     ctx.fillRect(0,0,W,H);
     for(const p of particles){ p.radius -= 40; if(p.radius < 10) resetParticle(p); }
   }
@@ -454,29 +460,28 @@
   }
 
   function drawRainbow(t){
-    const k = cl(t/1600);
+    const white = 1 - sm(cl(t / WHITE_OUT_MS));
+    const emerge = 1 - white;
     const sky = ctx.createLinearGradient(0, 0, W*0.15, H);
-    sky.addColorStop(0, `rgba(186,190,216,${k})`);
-    sky.addColorStop(0.32, `rgba(210,200,222,${k})`);
-    sky.addColorStop(0.62, `rgba(228,206,214,${k})`);
-    sky.addColorStop(1, `rgba(236,196,188,${k})`);
+    sky.addColorStop(0, 'rgb(186,190,216)');
+    sky.addColorStop(0.32, 'rgb(210,200,222)');
+    sky.addColorStop(0.62, 'rgb(228,206,214)');
+    sky.addColorStop(1, 'rgb(236,196,188)');
     ctx.fillStyle = sky;
-    ctx.fillRect(0,0,W,H);
-    ctx.fillStyle = `rgba(255,255,255,${(1-k)*0.9})`;
     ctx.fillRect(0,0,W,H);
 
     const g1 = ctx.createRadialGradient(W*0.2, H*0.2, 20, W*0.2, H*0.15, W*0.55);
-    g1.addColorStop(0, `rgba(255,248,255,${0.16*k})`);
+    g1.addColorStop(0, `rgba(255,248,255,${0.16*emerge})`);
     g1.addColorStop(1, 'rgba(255,248,255,0)');
     ctx.fillStyle = g1; ctx.fillRect(0,0,W,H);
     const g2 = ctx.createRadialGradient(W*0.78, H*0.72, 10, W*0.78, H*0.72, W*0.42);
-    g2.addColorStop(0, `rgba(232,210,214,${0.22*k})`);
+    g2.addColorStop(0, `rgba(232,210,214,${0.22*emerge})`);
     g2.addColorStop(1, 'rgba(232,210,214,0)');
     ctx.fillStyle = g2; ctx.fillRect(0,0,W,H);
 
     const grow = sm(cl((t - 400)/RAINBOW_GROW_MS));
     const grow2 = sm(cl((t - 1600)/RAINBOW_GROW_MS));
-    if(grow <= 0) return;
+    if(grow > 0){
 
     // 画面幅に対して十分な曲率の円弧（スマホで直線に見えないように）
     const rise = Math.min(H * 0.34, W * 0.72);
@@ -512,26 +517,30 @@
 
     ctx.save();
     ctx.filter = 'blur(3.6px)';
-    if(grow2 > 0) strokeRainbow(cx, cy, rSec, start, endSec, secondary, band * 0.7, 0.18 * k);
-    strokeRainbow(cx, cy, rPri, start, endPri, primary, band, 0.34 * k);
+    if(grow2 > 0) strokeRainbow(cx, cy, rSec, start, endSec, secondary, band * 0.7, 0.18 * emerge);
+    strokeRainbow(cx, cy, rPri, start, endPri, primary, band, 0.34 * emerge);
     ctx.restore();
 
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     ctx.filter = 'blur(2.4px)';
     ctx.lineCap = 'round';
-    ctx.strokeStyle = `rgba(255,255,255,${0.28 * k})`;
+    ctx.strokeStyle = `rgba(255,255,255,${0.28 * emerge})`;
     ctx.lineWidth = band * 1.6;
     ctx.beginPath();
     ctx.arc(cx, cy, rPri - band * 2.4, start, endPri, false);
     ctx.stroke();
     ctx.filter = 'blur(1.2px)';
-    ctx.strokeStyle = `rgba(255,252,245,${0.42 * k})`;
+    ctx.strokeStyle = `rgba(255,252,245,${0.42 * emerge})`;
     ctx.lineWidth = Math.max(1.2, band * 0.45);
     ctx.beginPath();
     ctx.arc(cx, cy, rPri - band * 2.4, start, endPri, false);
     ctx.stroke();
     ctx.restore();
+    }
+
+    ctx.fillStyle = `rgba(255,255,255,${white})`;
+    ctx.fillRect(0,0,W,H);
   }
 
   function drawCosmos(t, alpha){
@@ -641,7 +650,7 @@
       drawHandLights(now);
       if(t >= PLUNGE_MS) enterDrop(now);
     } else if(phase === 'drop'){
-      drawDrop(now);
+      drawDrop();
       if(now - phaseStart >= DROP_MS) enterRainbow(now);
     } else if(phase === 'rainbow'){
       const t = now - phaseStart;
