@@ -198,6 +198,18 @@
   const RAINBOW_GROW_MS = 10000;
   const COSMOS_FADE_MS = 6000;
   let crestShown = false;
+  const POEM1_SHOW_AT = CLIMB_MS * 0.15;
+  const POEM1_FADE_MS = 3000;
+
+  function poem1Opacity(tc){
+    if(tc < POEM1_SHOW_AT) return 0;
+    const fadeT = tc - POEM1_SHOW_AT;
+    if(fadeT < POEM1_FADE_MS) return 0.35 * sm(fadeT / POEM1_FADE_MS);
+    if(tc < CLIMB_MS) return 0.35;
+    const holdT = tc - CLIMB_MS;
+    if(holdT < HOLD_MS) return 0.35 + 0.65 * sm(holdT / HOLD_MS);
+    return 1;
+  }
 
   const N_PARTICLES = 140;
   let particles = [];
@@ -637,11 +649,13 @@
       ctx.clearRect(0,0,W,H);
       world.render(tc, now/1000);
       coasterAudio(tc);
-      if(!crestShown && tc >= CLIMB_MS + 300){
-        crestShown = true;
-        poemText.style.transition = 'opacity 2.2s ease';
-        poemText.textContent = POEM_1;
-        poemText.style.opacity = 1;
+      if(tc >= POEM1_SHOW_AT){
+        if(!crestShown){
+          crestShown = true;
+          poemText.style.transition = 'none';
+          poemText.textContent = POEM_1;
+        }
+        poemText.style.opacity = poem1Opacity(tc);
       }
       if(tc >= CLIMB_MS + CREST_MS) enterPlunge(now);
     } else if(phase === 'plunge'){
